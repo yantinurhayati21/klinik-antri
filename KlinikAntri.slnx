@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KlinikAntri.Api/KlinikAntri.Api.csproj" />
+    <Project Path="src/KlinikAntri.Application/KlinikAntri.Application.csproj" />
+    <Project Path="src/KlinikAntri.Domain/KlinikAntri.Domain.csproj" />
+    <Project Path="src/KlinikAntri.Infrastructure/KlinikAntri.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KlinikAntri.Api.Tests/KlinikAntri.Api.Tests.csproj" />
+    <Project Path="tests/KlinikAntri.Domain.Tests/KlinikAntri.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

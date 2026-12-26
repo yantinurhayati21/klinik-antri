@@ -1,0 +1,41 @@
+﻿# Local development stack: PostgreSQL + the ASP.NET Core API.
+#   docker compose -p klinikantri up --build -d
+# The frontend runs separately with `npm run dev` in ./frontend.
+# Non-default ports (5436, 8083) so it can run next to the other local projects.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: klinikantri
+      POSTGRES_PASSWORD: klinikantri
+      POSTGRES_DB: klinikantri
+    ports:
+      - "5436:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U klinikantri"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://klinikantri:klinikantri@db:5432/klinikantri?sslmode=disable
+      JWT_SECRET: local-dev-secret-not-for-production-use-0123456789
+      CORS_ORIGINS: http://localhost:5176,http://127.0.0.1:5176
+      CLINIC_TIMEZONE: Asia/Jakarta
+      SEED_DEMO: "true"
+      # Generous locally so the E2E suite can sign in many times; keep the default (20) in production.
+      AUTH_RATE_LIMIT: "300"
+      PORT: "8083"
+    ports:
+      - "8083:8083"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

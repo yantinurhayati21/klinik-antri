@@ -1,0 +1,29 @@
+name: Demo warm-up
+
+# The public demo wipes and reseeds itself on its first start of the day
+# (DEMO_RESET_DAILY). On a free instance that takes minutes, so wake the API just
+# after midnight WIB and let the reset finish before anyone visits.
+# Does nothing until the repository variable DEMO_API_URL is set
+# (Settings > Secrets and variables > Actions > Variables).
+on:
+  schedule:
+    - cron: "10 17 * * *" # 00:10 WIB
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    if: vars.DEMO_API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wait until the API answers
+        env:
+          API: ${{ vars.DEMO_API_URL }}
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 60 "${API%/}/healthz"; then exit 0; fi
+            sleep 15
+          done
+          exit 1

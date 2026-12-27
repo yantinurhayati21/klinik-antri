@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using KlinikAntri.Infrastructure;
 using Npgsql;
 
@@ -17,11 +19,65 @@ public sealed class DemoReset(
     bool daily,
     ILogger<DemoReset> log) : BackgroundService
 {
+    private const long LockKey = 727_001;
+    private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the database is migrated and seeded.</summary>
+    public Task Ready => ready.Task;
+
+    public void MarkReady() => ready.TrySetResult();
+
     /// <summary>Migrates and seeds, or resets first when today's reset is still due.</summary>
     public async Task StartupAsync(CancellationToken ct = default)
     {
-        if (daily && await IsDueAsync(ct)) await ResetAsync(ct);
-        else await RunSetupAsync(ct);
+        try
+        {
+            await EnsureDatabaseExistsAsync(ct);
+            await WithLockAsync(async () =>
+            {
+                if (daily && await IsDueAsync(ct)) await ResetAsync(ct);
+                else await RunSetupAsync(ct);
+            }, ct);
+            MarkReady();
+        }
+        catch (Exception e)
+        {
+            ready.TrySetException(e);
+            throw;
+        }
+    }
+
+    /// <summary>The lock needs a database to connect to, so create a missing one before the migrations would.</summary>
+    private async Task EnsureDatabaseExistsAsync(CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var creator = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetService<IRelationalDatabaseCreator>();
+        if (await creator.ExistsAsync(ct)) return;
+        try
+        {
+            await creator.CreateAsync(ct);
+        }
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.DuplicateDatabase or PostgresErrorCodes.UniqueViolation)
+        {
+            // Another server starting at the same time created it.
+        }
+    }
+
+    /// <summary>
+    /// Holds a PostgreSQL advisory lock while <paramref name="work"/> runs, so several
+    /// servers starting at once (a serverless host scales out) prepare the database one
+    /// at a time. It has its own unpooled connection because a reset clears the pools,
+    /// and the lock ends with the connection, so a crash cannot leave it behind.
+    /// </summary>
+    private async Task WithLockAsync(Func<Task> work, CancellationToken ct)
+    {
+        var url = ConnectionString.From(services.GetRequiredService<AppConfig>().DatabaseUrl);
+        await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(url) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("SELECT pg_advisory_lock($1)", connection) { CommandTimeout = 0 };
+        command.Parameters.Add(new NpgsqlParameter { Value = LockKey });
+        await command.ExecuteNonQueryAsync(ct);
+        await work();
     }
 
     /// <summary>A server that stays awake past midnight resets too.</summary>
@@ -33,7 +89,10 @@ public sealed class DemoReset(
         {
             try
             {
-                if (await IsDueAsync(ct)) await ResetAsync(ct);
+                await WithLockAsync(async () =>
+                {
+                    if (await IsDueAsync(ct)) await ResetAsync(ct);
+                }, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

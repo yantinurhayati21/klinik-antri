@@ -53,10 +53,11 @@ public sealed class SignalRQueueNotifier(IHubContext<QueueHub> hub, ILogger<Sign
 }
 
 /// <summary>Plans upcoming sessions and closes finished ones, once a minute.</summary>
-public sealed class QueueJobs(IServiceScopeFactory scopes, TimeProvider clock, ILogger<QueueJobs> log) : BackgroundService
+public sealed class QueueJobs(IServiceScopeFactory scopes, TimeProvider clock, DemoReset database, ILogger<QueueJobs> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await database.Ready.WaitAsync(stoppingToken); // the tables may not exist yet
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
         do
         {

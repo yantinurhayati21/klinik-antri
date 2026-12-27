@@ -63,6 +63,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await db.Database.EnsureDeletedAsync();
         }
         _ = Server;
+        await Services.GetRequiredService<DemoReset>().Ready; // the server listens before the database is migrated
 
         await using var scope = Services.CreateAsyncScope();
         var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();

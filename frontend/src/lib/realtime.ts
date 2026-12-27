@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from "@microsoft/signalr";
+import { HttpTransportType, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from "@microsoft/signalr";
 import { useQueryClient } from "@tanstack/react-query";
 import { API_BASE } from "./api";
 import type { CallAnnouncement } from "./types";
@@ -21,7 +21,9 @@ function setStatus(s: LiveStatus) {
 function hub() {
   if (connection) return connection;
   const c = new HubConnectionBuilder()
-    .withUrl(`${API_BASE}/hubs/queue`)
+    // Straight to WebSockets: the usual negotiate request and the connection after it
+    // may reach two different servers when the host runs more than one.
+    .withUrl(`${API_BASE}/hubs/queue`, { skipNegotiation: true, transport: HttpTransportType.WebSockets })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 20000, 30000])
     .configureLogging(LogLevel.Warning)
     .build();

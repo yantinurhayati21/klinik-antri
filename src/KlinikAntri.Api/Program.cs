@@ -88,6 +88,21 @@ services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+var database = app.Services.GetRequiredService<DemoReset>();
+if (!config.MigrateOnStart) database.MarkReady();
+
+// Until the database is migrated and seeded every request gets a 503.
+app.Use(async (ctx, next) =>
+{
+    if (database.Ready.IsCompletedSuccessfully)
+    {
+        await next(ctx);
+        return;
+    }
+    ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+    ctx.Response.Headers.RetryAfter = "5";
+    await ctx.Response.WriteAsJsonAsync(new { status = "starting" });
+});
 
 app.UseExceptionHandler();
 app.UseCors();
@@ -103,9 +118,11 @@ app.MapGet("/healthz", async (AppDbContext db, CancellationToken ct) =>
 app.MapApi();
 app.MapHub<QueueHub>("/hubs/queue");
 
-if (config.MigrateOnStart) await app.Services.GetRequiredService<DemoReset>().StartupAsync();
-
-app.Run();
+// Listen first: a serverless host gives up on a server that does not accept
+// connections within seconds, and a daily reset can take longer.
+await app.StartAsync();
+if (config.MigrateOnStart) await database.StartupAsync(app.Lifetime.ApplicationStopping);
+await app.WaitForShutdownAsync();
 
 public static class Policies
 {
